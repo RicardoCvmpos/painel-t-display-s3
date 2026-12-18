@@ -1,6 +1,7 @@
 /*
   Painel do Ricardo - LilyGO T-Display S3 (ESP32-S3, tela 320x170)
-  Relogio + clima de Venancio Aires + preco do BTC
+  Relogio + clima de Venancio Aires + preco do BTC + dolar (USD/BRL)
+  Sem a tela GAME/contador de kills das versoes anteriores.
 
   Versao sem instalar nada no PC: grave o arquivo .bin pelo navegador
   (passo a passo no LEIA-ME.md). Na primeira vez, a plaquinha cria a rede
@@ -41,6 +42,7 @@ const char* CIDADE = "Venancio Aires";
 // Tempos de atualizacao
 const unsigned long TROCA_TELA_MS   = 10000;       // troca de tela a cada 10 s
 const unsigned long ATUALIZA_BTC_MS = 60000;       // BTC a cada 1 min
+const unsigned long ATUALIZA_DOLAR_MS = 5UL * 60UL * 1000UL;  // dolar a cada 5 min
 const unsigned long ATUALIZA_CLIMA_MS = 15UL * 60UL * 1000UL;  // clima a cada 15 min
 // ========================================================
 
@@ -54,16 +56,18 @@ TFT_eSprite tela = TFT_eSprite(&tft);
 // Cores
 uint16_t COR_FUNDO, COR_TEXTO, COR_FRACO, COR_LARANJA, COR_AZUL, COR_VERDE, COR_VERMELHO, COR_CARTAO;
 
-enum TelaAtual { TELA_RELOGIO, TELA_CLIMA, TELA_BTC };
+enum TelaAtual { TELA_RELOGIO, TELA_CLIMA, TELA_BTC, TELA_DOLAR };
 TelaAtual telaAtual = TELA_RELOGIO;
 bool trocaAutomatica = true;
 bool precisaRedesenhar = true;
 
 unsigned long ultimaTrocaTela = 0;
 unsigned long ultimaBuscaBTC = 0;
+unsigned long ultimaBuscaDolar = 0;
 unsigned long ultimaBuscaClima = 0;
 unsigned long ultimaTentativaWifi = 0;
 int ultimoSegundoDesenhado = -1;
+String statusClima = "ainda nao buscou";
 
 // Dados do clima
 struct Clima {
@@ -77,6 +81,18 @@ struct Clima {
   float maxima = 0;
   char atualizadoEm[9] = "--:--:--";
 } clima;
+
+// Dados do dolar comercial (USD/BRL, AwesomeAPI)
+struct Dolar {
+  bool valido = false;
+  double compra = 0;        // bid: quanto pagam por US$ 1
+  double venda = 0;         // ask
+  double variacaoPct = 0;   // variacao do dia, em %
+  double maxima = 0;
+  double minima = 0;
+  char atualizadoEm[9] = "--:--:--";
+} dolar;
+String statusDolar = "ainda nao buscou";
 
 // Dados do BTC
 struct Btc {
@@ -132,22 +148,25 @@ void guardarHoraAtual(char* destino, size_t tamanho) {
   }
 }
 
-bool buscarJson(const String& url, JsonDocument& doc) {
-  if (WiFi.status() != WL_CONNECTED) return false;
+bool buscarJson(const String& url, JsonDocument& doc, String* status = nullptr) {
+  if (WiFi.status() != WL_CONNECTED) { if (status) *status = "sem Wi-Fi"; return false; }
 
-  WiFiClientSecure cliente;
-  cliente.setInsecure();  // painel caseiro: nao valida o certificado
-  cliente.setTimeout(10000);
+  WiFiClientSecure clienteSeguro;
+  WiFiClient clienteSimples;
+  bool seguro = url.startsWith("https://");
+  clienteSeguro.setInsecure();
+  clienteSeguro.setTimeout(10000);
+  clienteSimples.setTimeout(10000);
 
   HTTPClient http;
   http.setTimeout(10000);
-  http.useHTTP10(true);  // evita resposta "chunked", que quebra a leitura do JSON
   http.setUserAgent("PainelRicardo-TDisplay/1.0");
-  if (!http.begin(cliente, url)) return false;
+  bool comecou = seguro ? http.begin(clienteSeguro, url) : http.begin(clienteSimples, url);
+  if (!comecou) { if (status) *status = "nao abriu a conexao"; return false; }
 
   int codigoHttp = http.GET();
   if (codigoHttp != HTTP_CODE_OK) {
-    Serial.printf("HTTP %d em %s\n", codigoHttp, url.c_str());
+    if (status) *status = "HTTP " + String(codigoHttp);
     http.end();
     return false;
   }
@@ -156,9 +175,10 @@ bool buscarJson(const String& url, JsonDocument& doc) {
   http.end();
   DeserializationError erro = deserializeJson(doc, corpo);
   if (erro) {
-    Serial.printf("Erro de JSON: %s\n", erro.c_str());
+    if (status) *status = String("JSON: ") + erro.c_str();
     return false;
   }
+  if (status) *status = "ok";
   return true;
 }
 
@@ -172,7 +192,18 @@ bool buscarClima() {
                "&timezone=America%2FSao_Paulo&forecast_days=1";
 
   JsonDocument doc;
-  if (!buscarJson(url, doc)) return false;
+  if (!buscarJson(url, doc, &statusClima)) {
+    String urlHttp = url;
+    urlHttp.replace("https://", "http://");
+    JsonDocument doc2;
+    String status2;
+    if (!buscarJson(urlHttp, doc2, &status2)) {
+      statusClima = statusClima + " / " + status2;
+      precisaRedesenhar = true;
+      return false;
+    }
+    doc = doc2;
+  }
 
   JsonObject atual = doc["current"];
   if (atual.isNull()) return false;
@@ -194,7 +225,18 @@ bool buscarClima() {
 bool buscarParBTC(const char* simbolo, double& preco, double& variacao, double& maxima, double& minima) {
   String url = String("https://data-api.binance.vision/api/v3/ticker/24hr?symbol=") + simbolo;
   JsonDocument doc;
-  if (!buscarJson(url, doc)) return false;
+  if (!buscarJson(url, doc, &statusClima)) {
+    String urlHttp = url;
+    urlHttp.replace("https://", "http://");
+    JsonDocument doc2;
+    String status2;
+    if (!buscarJson(urlHttp, doc2, &status2)) {
+      statusClima = statusClima + " / " + status2;
+      precisaRedesenhar = true;
+      return false;
+    }
+    doc = doc2;
+  }
 
   preco    = String(doc["lastPrice"] | "0").toDouble();
   variacao = String(doc["priceChangePercent"] | "0").toDouble();
@@ -224,6 +266,42 @@ void buscarBTC() {
     precisaRedesenhar = true;
     Serial.println("BTC atualizado.");
   }
+}
+
+bool buscarDolar() {
+  // Dolar comercial USD/BRL. Sem chave; a resposta sem chave fica em
+  // cache por 1 min no servidor, por isso buscamos so a cada 5 min.
+  String url = "https://economia.awesomeapi.com.br/json/last/USD-BRL";
+  JsonDocument doc;
+  if (!buscarJson(url, doc, &statusDolar)) {
+    precisaRedesenhar = true;
+    return false;
+  }
+
+  JsonObject cotacao = doc["USDBRL"];
+  if (cotacao.isNull()) {
+    statusDolar = "resposta sem USDBRL";
+    precisaRedesenhar = true;
+    return false;
+  }
+
+  double compra = String(cotacao["bid"] | "0").toDouble();
+  if (compra <= 0) {
+    statusDolar = "cotacao zerada";
+    precisaRedesenhar = true;
+    return false;
+  }
+
+  dolar.compra = compra;
+  dolar.venda = String(cotacao["ask"] | "0").toDouble();
+  dolar.variacaoPct = String(cotacao["pctChange"] | "0").toDouble();
+  dolar.maxima = String(cotacao["high"] | "0").toDouble();
+  dolar.minima = String(cotacao["low"] | "0").toDouble();
+  dolar.valido = true;
+  guardarHoraAtual(dolar.atualizadoEm, sizeof(dolar.atualizadoEm));
+  precisaRedesenhar = true;
+  Serial.println("Dolar atualizado.");
+  return true;
 }
 
 // ---------- Textos ----------
@@ -268,7 +346,7 @@ tela.fillRect(0, 0, 320, 30, COR_CARTAO);
   tela.drawString(titulo, 11, 15, 2);
 
   // Pontinhos indicando a tela atual
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     uint16_t corPonto = (i == (int)telaAtual) ? cor : COR_FRACO;
     tela.fillCircle(204 + i * 13, 12, 3, corPonto);
   }
@@ -332,7 +410,8 @@ void desenharClima() {
     tela.setTextColor(COR_TEXTO, COR_FUNDO);
     tela.drawString("Buscando o clima...", 160, 88, 4);
     tela.setTextColor(COR_FRACO, COR_FUNDO);
-    tela.drawString(CIDADE, 160, 123, 2);
+    tela.drawString(CIDADE, 160, 118, 2);
+    tela.drawString(statusClima, 160, 142, 1);
     return;
   }
 
@@ -393,11 +472,46 @@ void desenharBTC() {
   tela.drawString(detalhes, 160, 159, 1);
 }
 
+void desenharDolar() {
+  desenharCabecalho("DOLAR", COR_VERDE);
+  tela.setTextDatum(MC_DATUM);
+
+  if (!dolar.valido) {
+    tela.setTextColor(COR_TEXTO, COR_FUNDO);
+    tela.drawString("Buscando o dolar...", 160, 88, 4);
+    tela.setTextColor(COR_FRACO, COR_FUNDO);
+    tela.drawString(statusDolar, 160, 122, 1);
+    return;
+  }
+
+  tela.setTextColor(COR_FRACO, COR_FUNDO);
+  tela.drawString("US$ 1,00 vale", 160, 45, 2);
+
+  String preco = "R$ " + formatarNumeroBR(dolar.compra, 4);
+  tela.setTextColor(COR_TEXTO, COR_FUNDO);
+  tela.drawString(preco, 160, 81, 4);
+
+  uint16_t corVariacao = dolar.variacaoPct >= 0 ? COR_VERDE : COR_VERMELHO;
+  String variacao = String(dolar.variacaoPct >= 0 ? "+" : "") +
+                    formatarNumeroBR(dolar.variacaoPct, 2) + "% hoje";
+  tela.setTextColor(corVariacao, COR_FUNDO);
+  tela.drawString(variacao, 160, 116, 4);
+
+  tela.setTextColor(COR_FRACO, COR_FUNDO);
+  tela.drawString("dolar comercial  USD / BRL", 160, 139, 2);
+
+  String detalhes = "Min R$ " + formatarNumeroBR(dolar.minima, 4) +
+                    "   Max R$ " + formatarNumeroBR(dolar.maxima, 4) +
+                    "   " + String(dolar.atualizadoEm);
+  tela.drawString(detalhes, 160, 159, 1);
+}
+
 void desenhar() {
   switch (telaAtual) {
     case TELA_RELOGIO: desenharRelogio(); break;
     case TELA_CLIMA:   desenharClima();   break;
     case TELA_BTC:     desenharBTC();     break;
+    case TELA_DOLAR:   desenharDolar();   break;
   }
   tela.pushSprite(0, 0);
   precisaRedesenhar = false;
@@ -545,7 +659,7 @@ Botao botaoAvanca = {PINO_BOTAO_AVANCA};
 Botao botaoVolta  = {PINO_BOTAO_VOLTA};
 
 void trocarTela(int direcao) {
-  int nova = ((int)telaAtual + direcao + 3) % 3;
+  int nova = ((int)telaAtual + direcao + 4) % 4;
   telaAtual = (TelaAtual)nova;
   ultimaTrocaTela = millis();
   precisaRedesenhar = true;
@@ -562,7 +676,8 @@ void verificarBotoes() {
     if (ambosApertadosDesde == 0) ambosApertadosDesde = agora;
     if (agora - ambosApertadosDesde >= 3000) {
       preferencias.begin("painel", false);
-      preferencias.clear();
+      preferencias.remove("ssid");
+      preferencias.remove("senha");
       preferencias.end();
       mostrarMensagem("Wi-Fi apagado", "Reiniciando para configurar...");
       delay(1200);
@@ -629,9 +744,11 @@ void setup() {
   }
   buscarClima();
   buscarBTC();
+  buscarDolar();
 
   ultimaBuscaClima = millis();
   ultimaBuscaBTC = millis();
+  ultimaBuscaDolar = millis();
   ultimaTrocaTela = millis();
   precisaRedesenhar = true;
 }
@@ -653,6 +770,13 @@ void loop() {
   if (agora - ultimaBuscaBTC >= ATUALIZA_BTC_MS) {
     ultimaBuscaBTC = agora;
     buscarBTC();
+  }
+  // Se a primeira busca do dolar falhar, tenta de novo em 1 min
+  // (sem martelar a API); depois de valer, so a cada 5 min.
+  unsigned long intervaloDolar = dolar.valido ? ATUALIZA_DOLAR_MS : 60000UL;
+  if (agora - ultimaBuscaDolar >= intervaloDolar) {
+    ultimaBuscaDolar = agora;
+    buscarDolar();
   }
   unsigned long intervaloClima = clima.valido ? ATUALIZA_CLIMA_MS : 30000UL;
   if (agora - ultimaBuscaClima >= intervaloClima) {

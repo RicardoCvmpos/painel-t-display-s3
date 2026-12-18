@@ -1,11 +1,15 @@
 # Painel de mesa — LilyGO T-Display-S3
 
 Transformei minha plaquinha LilyGO T-Display-S3, que antes rodava um NerdMiner,
-num painel de mesa com três telas que alternam sozinhas a cada 10 segundos:
+num painel de mesa com quatro telas que alternam sozinhas a cada 10 segundos:
 
 - **Relógio** — hora grande com segundos e data, sincronizado pela internet (NTP)
 - **Clima** — temperatura e condições de Venâncio Aires/RS (API Open-Meteo)
 - **Bitcoin** — preço em reais e dólares, variação de 24h (API pública da Binance)
+- **Dólar** — quanto vale US$ 1,00 em reais, variação do dia e mínima/máxima
+  (dólar comercial USD/BRL, API AwesomeAPI, atualiza a cada 5 minutos)
+
+![Tela do dólar](imagens/tela-dolar.jpg)
 
 ![Tela do Bitcoin](imagens/tela-bitcoin.jpg)
 
@@ -37,9 +41,17 @@ por 1 segundo trava ou destrava a troca automática. Segurar os dois botões por
 - Cabo USB-C só de carga não serve para gravar: precisa ser cabo de dados.
 - Nem toda API responde do mesmo jeito: a do clima usa um formato de resposta
   que precisou de um ajuste na leitura do JSON para funcionar.
+- Tentei uma tela de contador de kills de jogo, com um leitor no PC lendo o
+  número da tela. Não ficou confiável, então tirei e botei o dólar no lugar.
+  Pro painel de mesa fez bem mais sentido.
 
 ## Como gravar
 
 Dá para compilar o sketch na Arduino IDE (placa ESP32S3 Dev Module) ou gravar
 um arquivo `.bin` pronto pelo navegador, com a ferramenta WebSerial da Adafruit,
-sem instalar nada no computador.
+sem instalar nada no computador. Na pasta `firmware` tem dois arquivos:
+
+- `painel-ricardo-s3-completo.bin` — instalação do zero, offset `0`
+  (pode apagar a placa antes, com o Erase).
+- `painel-ricardo-s3-dolar-atualizacao.bin` — só a atualização, offset `10000`
+  e **sem** Erase, para manter o Wi-Fi já salvo na placa.
