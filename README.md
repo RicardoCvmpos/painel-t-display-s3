@@ -62,3 +62,8 @@ sem instalar nada no computador. Na pasta `firmware` tem dois arquivos:
   (pode apagar a placa antes, com o Erase).
 - `painel-ricardo-s3-moto-atualizacao.bin` — só a atualização, offset `10000`
   e **sem** Erase, para manter o Wi-Fi já salvo na placa.
+
+---
+
+Projeto feito com colaboração de inteligência artificial no código.
+Montado, testado e publicado por mim.
