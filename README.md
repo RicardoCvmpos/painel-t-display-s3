@@ -1,13 +1,20 @@
 # Painel de mesa — LilyGO T-Display-S3
 
 Transformei minha plaquinha LilyGO T-Display-S3, que antes rodava um NerdMiner,
-num painel de mesa com quatro telas que alternam sozinhas a cada 10 segundos:
+num painel de mesa com cinco telas que alternam sozinhas a cada 10 segundos:
 
 - **Relógio** — hora grande com segundos e data, sincronizado pela internet (NTP)
 - **Clima** — temperatura e condições de Venâncio Aires/RS (API Open-Meteo)
 - **Bitcoin** — preço em reais e dólares, variação de 24h (API pública da Binance)
 - **Dólar** — quanto vale US$ 1,00 em reais, variação do dia e mínima/máxima
   (dólar comercial USD/BRL, API AwesomeAPI, atualiza a cada 5 minutos)
+- **Moto à noite** — animação em estilo 16 bits de mim na minha moto preta,
+  de capacete e farol aceso, com postes e faixa da rua passando. É desenhada
+  pelo próprio código, sem imagem guardada na placa
+
+![Tela da moto animada](imagens/tela-moto.gif)
+
+![A tela da moto na plaquinha](imagens/tela-moto.jpg)
 
 ![Tela do dólar](imagens/tela-dolar.jpg)
 
@@ -53,5 +60,5 @@ sem instalar nada no computador. Na pasta `firmware` tem dois arquivos:
 
 - `painel-ricardo-s3-completo.bin` — instalação do zero, offset `0`
   (pode apagar a placa antes, com o Erase).
-- `painel-ricardo-s3-dolar-atualizacao.bin` — só a atualização, offset `10000`
+- `painel-ricardo-s3-moto-atualizacao.bin` — só a atualização, offset `10000`
   e **sem** Erase, para manter o Wi-Fi já salvo na placa.

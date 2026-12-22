@@ -1,7 +1,7 @@
 /*
   Painel do Ricardo - LilyGO T-Display S3 (ESP32-S3, tela 320x170)
   Relogio + clima de Venancio Aires + preco do BTC + dolar (USD/BRL)
-  Sem a tela GAME/contador de kills das versoes anteriores.
+  + tela animada do Ricardo de moto a noite (16 bits, desenhada no codigo).
 
   Versao sem instalar nada no PC: grave o arquivo .bin pelo navegador
   (passo a passo no LEIA-ME.md). Na primeira vez, a plaquinha cria a rede
@@ -56,7 +56,8 @@ TFT_eSprite tela = TFT_eSprite(&tft);
 // Cores
 uint16_t COR_FUNDO, COR_TEXTO, COR_FRACO, COR_LARANJA, COR_AZUL, COR_VERDE, COR_VERMELHO, COR_CARTAO;
 
-enum TelaAtual { TELA_RELOGIO, TELA_CLIMA, TELA_BTC, TELA_DOLAR };
+enum TelaAtual { TELA_RELOGIO, TELA_CLIMA, TELA_BTC, TELA_DOLAR, TELA_MOTO };
+const int TOTAL_TELAS = 5;
 TelaAtual telaAtual = TELA_RELOGIO;
 bool trocaAutomatica = true;
 bool precisaRedesenhar = true;
@@ -346,9 +347,9 @@ tela.fillRect(0, 0, 320, 30, COR_CARTAO);
   tela.drawString(titulo, 11, 15, 2);
 
   // Pontinhos indicando a tela atual
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < TOTAL_TELAS; i++) {
     uint16_t corPonto = (i == (int)telaAtual) ? cor : COR_FRACO;
-    tela.fillCircle(204 + i * 13, 12, 3, corPonto);
+    tela.fillCircle(198 + i * 13, 12, 3, corPonto);
   }
 
   // Indicador de Wi-Fi
@@ -506,12 +507,157 @@ void desenharDolar() {
   tela.drawString(detalhes, 160, 159, 1);
 }
 
+
+// ---------- Tela animada: Ricardo de moto a noite ----------
+// Desenhada com formas simples (estilo 16 bits), sem imagem guardada:
+// ceu, lua, postes e faixa da rua passam, a roda gira e o farol acende.
+
+uint16_t corRGB(int r, int g, int b) { return tft.color565(r, g, b); }
+
+void linhaGrossa(int x1, int y1, int x2, int y2, int largura, uint16_t cor) {
+  int passos = max(abs(x2 - x1), abs(y2 - y1));
+  if (passos == 0) passos = 1;
+  for (int i = 0; i <= passos; i++) {
+    int x = x1 + (x2 - x1) * i / passos;
+    int y = y1 + (y2 - y1) * i / passos;
+    tela.fillCircle(x, y, largura / 2, cor);
+  }
+}
+
+void poligono(const int pontos[][2], int total, uint16_t cor) {
+  for (int i = 1; i + 1 < total; i++) {
+    tela.fillTriangle(pontos[0][0], pontos[0][1], pontos[i][0], pontos[i][1],
+                      pontos[i + 1][0], pontos[i + 1][1], cor);
+  }
+}
+
+void desenharMoto() {
+  unsigned long agora = millis();
+  // Distancias percorridas pelo cenario (pixels), em velocidades diferentes
+  int distLonge = (agora * 28UL / 1000UL) % 80;
+  int distPostes = (agora * 140UL / 1000UL) % 110;
+  int distFaixa = (agora * 200UL / 1000UL) % 56;
+  int bob = (int)lround(sin(agora / 140.0) * 1.5);
+
+  // Ceu em faixas + estrelas + lua
+  tela.fillRect(0, 0, 320, 38, corRGB(7, 9, 34));
+  tela.fillRect(0, 38, 320, 34, corRGB(11, 16, 52));
+  tela.fillRect(0, 72, 320, 32, corRGB(18, 24, 68));
+  tela.fillRect(0, 104, 320, 20, corRGB(24, 30, 76));
+  for (int i = 0; i < 60; i++) {
+    int x = (i * 53 + 17) % 320;
+    int y = (i * 29 + 5) % 86;
+    tela.drawPixel(x, y, corRGB(220, 230, 255));
+  }
+  tela.fillCircle(286, 26, 14, corRGB(238, 232, 190));
+  tela.fillCircle(294, 21, 12, corRGB(10, 14, 46));
+
+  // Morros e predios ao fundo, passando devagar
+  for (int x = -80; x < 400; x += 80) {
+    int bx = x - distLonge;
+    const int morro[][2] = {{bx, 112}, {bx + 28, 82}, {bx + 58, 112}};
+    poligono(morro, 3, corRGB(16, 28, 54));
+    tela.fillRect(bx + 55, 88, 17, 24, corRGB(13, 22, 48));
+    tela.fillRect(bx + 60, 94, 4, 4, corRGB(255, 196, 80));
+    tela.fillRect(bx + 60, 102, 4, 4, corRGB(255, 196, 80));
+  }
+  tela.fillRect(0, 110, 320, 14, corRGB(20, 42, 46));
+
+  // Postes de luz passando
+  for (int x = -110; x < 430; x += 110) {
+    int px = x - distPostes;
+    linhaGrossa(px, 124, px, 72, 3, corRGB(70, 82, 105));
+    linhaGrossa(px, 72, px + 14, 72, 3, corRGB(70, 82, 105));
+    tela.fillCircle(px + 15, 73, 9, corRGB(96, 78, 38));
+    tela.fillCircle(px + 15, 73, 4, corRGB(255, 214, 110));
+  }
+
+  // Rua e faixa central
+  tela.fillRect(0, 124, 320, 46, corRGB(28, 30, 40));
+  tela.fillRect(0, 124, 320, 4, corRGB(52, 56, 70));
+  for (int x = -56; x < 376; x += 56) {
+    tela.fillRect(x - distFaixa, 148, 30, 4, corRGB(235, 220, 150));
+  }
+
+  // Feixe do farol (cor solida escura simula a transparencia)
+  const int feixeFora[][2] = {{214, 96 + bob}, {320, 78}, {320, 132}, {214, 106 + bob}};
+  poligono(feixeFora, 4, corRGB(86, 76, 36));
+  const int feixeDentro[][2] = {{214, 98 + bob}, {320, 92}, {320, 120}, {214, 104 + bob}};
+  poligono(feixeDentro, 4, corRGB(140, 122, 58));
+
+  // Fumacinha do escapamento
+  for (int k = 0; k < 3; k++) {
+    int idade = (int)((agora / 14 + k * 14) % 42);
+    int px = 88 - idade;
+    int py = 132 + bob - idade / 5;
+    tela.fillCircle(px, py, 2 + idade / 10, corRGB(105, 112, 130));
+  }
+
+  // Rodas com raios girando
+  const int centrosRoda[2] = {122, 208};
+  for (int r = 0; r < 2; r++) {
+    int cx = centrosRoda[r];
+    int cy = 140 + bob;
+    tela.fillCircle(cx, cy, 18, corRGB(10, 10, 14));
+    tela.drawCircle(cx, cy, 18, corRGB(70, 74, 88));
+    tela.drawCircle(cx, cy, 17, corRGB(70, 74, 88));
+    for (int raio = 0; raio < 4; raio++) {
+      float angulo = agora / 78.0 + raio * PI / 2;
+      linhaGrossa(cx, cy, cx + (int)(cos(angulo) * 14), cy + (int)(sin(angulo) * 14),
+                  3, corRGB(105, 112, 130));
+    }
+    tela.fillCircle(cx, cy, 5, corRGB(150, 158, 175));
+  }
+
+  // Moto preta: balanca, garfo, motor, tanque, banco e rabeta
+  linhaGrossa(122, 140 + bob, 158, 122 + bob, 6, corRGB(35, 38, 48));
+  linhaGrossa(208, 140 + bob, 192, 94 + bob, 4, corRGB(120, 128, 145));
+  linhaGrossa(202, 140 + bob, 188, 96 + bob, 3, corRGB(70, 76, 92));
+  tela.fillRoundRect(146, 116 + bob, 36, 24, 4, corRGB(42, 46, 58));
+  tela.drawRoundRect(146, 116 + bob, 36, 24, 4, corRGB(95, 102, 120));
+  tela.fillCircle(165, 131 + bob, 7, corRGB(80, 88, 105));
+  const int tanque[][2] = {{150, 108 + bob}, {178, 98 + bob}, {194, 104 + bob},
+                           {186, 116 + bob}, {156, 118 + bob}};
+  poligono(tanque, 5, corRGB(12, 12, 18));
+  const int banco[][2] = {{116, 106 + bob}, {152, 104 + bob}, {154, 112 + bob}, {120, 114 + bob}};
+  poligono(banco, 4, corRGB(16, 16, 22));
+  const int rabeta[][2] = {{104, 112 + bob}, {122, 104 + bob}, {124, 112 + bob}, {110, 118 + bob}};
+  poligono(rabeta, 4, corRGB(10, 10, 16));
+  tela.fillRect(104, 110 + bob, 6, 5, corRGB(230, 40, 50));  // lanterna traseira
+  const int frente[][2] = {{190, 92 + bob}, {214, 98 + bob}, {208, 114 + bob}, {190, 112 + bob}};
+  poligono(frente, 4, corRGB(14, 14, 20));
+  tela.fillRect(211, 98 + bob, 4, 5, corRGB(255, 250, 200));  // farol
+  tela.drawPixel(213, 100 + bob, TFT_WHITE);
+  linhaGrossa(192, 94 + bob, 182, 88 + bob, 3, corRGB(150, 158, 175));  // guidao
+
+  // Piloto: perna de jeans, bota, jaqueta vermelha e braco
+  linhaGrossa(148, 96 + bob, 168, 116 + bob, 10, corRGB(38, 62, 110));
+  linhaGrossa(168, 116 + bob, 160, 134 + bob, 9, corRGB(38, 62, 110));
+  tela.fillRect(154, 132 + bob, 16, 6, corRGB(20, 16, 14));
+  linhaGrossa(146, 94 + bob, 164, 66 + bob, 17, corRGB(150, 34, 44));
+  linhaGrossa(150, 92 + bob, 166, 68 + bob, 7, corRGB(190, 48, 58));
+  linhaGrossa(162, 72 + bob, 184, 90 + bob, 8, corRGB(150, 34, 44));
+  tela.fillCircle(184, 90 + bob, 5, corRGB(24, 20, 20));  // luva
+
+  // Capacete: um circulo exato, vermelho em cima, preto embaixo, viseira azul
+  int hx = 170, hy = 54 + bob;
+  for (int dy = -17; dy <= 17; dy++) {
+    int meia = (int)sqrt(17 * 17 - dy * dy);
+    uint16_t cor = dy < 0 ? corRGB(210, 45, 55) : corRGB(18, 18, 26);
+    tela.drawFastHLine(hx - meia, hy + dy, meia * 2 + 1, cor);
+  }
+  const int viseira[][2] = {{hx + 2, hy - 8}, {hx + 16, hy - 3}, {hx + 14, hy + 5}, {hx + 1, hy + 4}};
+  poligono(viseira, 4, corRGB(140, 210, 245));
+  tela.drawCircle(hx, hy, 17, corRGB(95, 102, 125));
+}
+
 void desenhar() {
   switch (telaAtual) {
     case TELA_RELOGIO: desenharRelogio(); break;
     case TELA_CLIMA:   desenharClima();   break;
     case TELA_BTC:     desenharBTC();     break;
     case TELA_DOLAR:   desenharDolar();   break;
+    case TELA_MOTO:    desenharMoto();    break;
   }
   tela.pushSprite(0, 0);
   precisaRedesenhar = false;
@@ -659,7 +805,7 @@ Botao botaoAvanca = {PINO_BOTAO_AVANCA};
 Botao botaoVolta  = {PINO_BOTAO_VOLTA};
 
 void trocarTela(int direcao) {
-  int nova = ((int)telaAtual + direcao + 4) % 4;
+  int nova = ((int)telaAtual + direcao + TOTAL_TELAS) % TOTAL_TELAS;
   telaAtual = (TelaAtual)nova;
   ultimaTrocaTela = millis();
   precisaRedesenhar = true;
@@ -766,20 +912,21 @@ void loop() {
     precisaRedesenhar = true;
   }
 
-  // Atualizacoes periodicas
-  if (agora - ultimaBuscaBTC >= ATUALIZA_BTC_MS) {
+  // Atualizacoes periodicas (adiadas enquanto a tela da moto esta rodando,
+  // para a animacao nao travar; ao sair dela, a busca vencida acontece)
+  if (telaAtual != TELA_MOTO && agora - ultimaBuscaBTC >= ATUALIZA_BTC_MS) {
     ultimaBuscaBTC = agora;
     buscarBTC();
   }
   // Se a primeira busca do dolar falhar, tenta de novo em 1 min
   // (sem martelar a API); depois de valer, so a cada 5 min.
   unsigned long intervaloDolar = dolar.valido ? ATUALIZA_DOLAR_MS : 60000UL;
-  if (agora - ultimaBuscaDolar >= intervaloDolar) {
+  if (telaAtual != TELA_MOTO && agora - ultimaBuscaDolar >= intervaloDolar) {
     ultimaBuscaDolar = agora;
     buscarDolar();
   }
   unsigned long intervaloClima = clima.valido ? ATUALIZA_CLIMA_MS : 30000UL;
-  if (agora - ultimaBuscaClima >= intervaloClima) {
+  if (telaAtual != TELA_MOTO && agora - ultimaBuscaClima >= intervaloClima) {
     ultimaBuscaClima = agora;
     buscarClima();
   }
@@ -787,6 +934,13 @@ void loop() {
   // Troca automatica de tela
   if (trocaAutomatica && agora - ultimaTrocaTela >= TROCA_TELA_MS) {
     trocarTela(+1);
+  }
+
+  // A moto redesenha a cada 50 ms (animacao)
+  static unsigned long ultimoQuadroMoto = 0;
+  if (telaAtual == TELA_MOTO && agora - ultimoQuadroMoto >= 50) {
+    ultimoQuadroMoto = agora;
+    precisaRedesenhar = true;
   }
 
   // O relogio redesenha a cada segundo
